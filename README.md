@@ -10,10 +10,12 @@ It adds a small meter (like `Flash █████ 95%`) to your bottom bar. Whe
 
 ## What it does
 
+- Renders the Herdr bottom status bar (machine name, git branch, agent counts, and command palette shortcut; uses icons from `workspace-chrome` when installed)
 - Shows your active model name, a five-segment bar, and percentage left
+- Tracks the active model per terminal pane and updates automatically when you switch models
 - Color shifts as quota drops: green above 40%, yellow between 15% and 40%, red below 15%
 - Polls every 30 seconds while an Antigravity session runs
-- Click the pill whenever you want an instant refresh
+- Click the pill to cycle through available models and trigger an instant refresh
 - Stays hidden when the active terminal pane runs standard shell tools instead of `antigravity` or `agy`
 
 No extra API keys or tokens to manage. It pulls your session straight from `antigravity-usage`.
@@ -54,7 +56,7 @@ npm install herdr-antigravity-status
 ```bash
 git clone https://github.com/as-ajitsingh/herdr-antigravity-status.git ~/.config/herdr-app/mods/herdr-antigravity-status
 cd ~/.config/herdr-app/mods/herdr-antigravity-status
-npm install --production
+npm install --omit=dev
 ```
 
 ## Configuration

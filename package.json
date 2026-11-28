@@ -35,6 +35,7 @@
     "mod.json",
     "antigravity.svg",
     "README.md",
+    "LICENSE",
     "bin"
   ],
   "dependencies": {

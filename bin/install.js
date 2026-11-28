@@ -3,7 +3,15 @@
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
-const { execSync } = require("child_process");
+const { execFileSync } = require("child_process");
+
+function isSymlink(p) {
+  try {
+    return fs.lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
 
 function detectHerdrDir() {
   const home = os.homedir();
@@ -22,14 +30,16 @@ function detectHerdrDir() {
     } catch {}
   }
 
-  // Check if herdr binary is available in PATH
-  try {
-    const cmd = process.platform === "win32" ? "where herdr" : "which herdr || which hc";
-    const res = execSync(cmd, { stdio: ["pipe", "pipe", "ignore"], encoding: "utf8" });
-    if (res && res.trim()) {
-      return path.join(home, ".config", "herdr-app");
-    }
-  } catch {}
+  // Check if herdr or hc binary is available in PATH without invoking a shell
+  const locator = process.platform === "win32" ? "where" : "which";
+  for (const bin of ["herdr", "hc"]) {
+    try {
+      const res = execFileSync(locator, [bin], { stdio: ["pipe", "pipe", "ignore"], encoding: "utf8" });
+      if (res && res.trim()) {
+        return path.join(home, ".config", "herdr-app");
+      }
+    } catch {}
+  }
 
   return null;
 }
@@ -55,6 +65,12 @@ function install() {
     process.exit(0);
   }
 
+  // Refuse to write through symlinks for herdrDir or targetDir
+  if (isSymlink(herdrDir) || isSymlink(modsDir) || isSymlink(targetDir)) {
+    console.warn(`[herdr-antigravity-status] Refusing to install through symlink at ${targetDir}; skipping.`);
+    process.exit(0);
+  }
+
   // Check if targetDir is a git repository
   if (fs.existsSync(path.join(targetDir, ".git"))) {
     console.log(`[herdr-antigravity-status] Target directory (${targetDir}) is a git repository; skipping overwrite.`);
@@ -65,7 +81,7 @@ function install() {
     fs.mkdirSync(targetDir, { recursive: true });
 
     // Copy essential mod files
-    const filesToCopy = ["main.js", "mod.json", "antigravity.svg", "package.json", "README.md"];
+    const filesToCopy = ["main.js", "mod.json", "antigravity.svg", "package.json", "README.md", "LICENSE"];
     for (const file of filesToCopy) {
       const src = path.join(pkgRoot, file);
       const dest = path.join(targetDir, file);
@@ -80,8 +96,8 @@ function install() {
     if (fs.existsSync(srcModules) && !fs.existsSync(destModules)) {
       try {
         fs.cpSync(srcModules, destModules, { recursive: true });
-      } catch {
-        // Fallback to npm install in targetDir if cpSync fails
+      } catch (err) {
+        console.warn(`[herdr-antigravity-status] Could not copy node_modules (${err.message}); falling back to npm install.`);
       }
     }
 
@@ -89,11 +105,14 @@ function install() {
     const usagePkg = path.join(destModules, "antigravity-usage");
     if (!fs.existsSync(usagePkg)) {
       try {
-        execSync("npm install --omit=dev --no-audit --no-fund", {
+        execFileSync("npm", ["install", "--omit=dev", "--no-audit", "--no-fund"], {
           cwd: targetDir,
-          stdio: ["ignore", "ignore", "ignore"],
+          stdio: ["ignore", "ignore", "pipe"],
+          encoding: "utf8",
         });
-      } catch {}
+      } catch (err) {
+        console.warn(`[herdr-antigravity-status] Could not install dependencies in ${targetDir}: ${err.message}`);
+      }
     }
 
     console.log("\n✓ [herdr-antigravity-status] Successfully installed mod to:");
