@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
-import { spaces, agents, theme, run, window, keys, exec, appHome, home, terminals, focused, hc, readTextFile } from "herdr";
+import { h_flex } from "gpui-base";
+import { agents, theme, exec, appHome, home, terminals, focused, hc, readTextFile } from "herdr";
 
 const GEMINI_POOL_ALIASES = ["hydrogen", "flash", "gemini"];
 const GENERIC_MODEL_TOKENS = new Set([
@@ -184,15 +184,13 @@ export default class AntigravityStatus extends View {
   detectedModels = new Map();
   detectingModel = false;
   lastFocusedTerm = null;
-  pillOnly = false;
 
   async refreshAndDetect(cx) {
     await Promise.all([this.refresh(), this.detectModelForFocused(cx)]);
     cx.notify();
   }
 
-  init(props, cx) {
-    this.pillOnly = Boolean(props?.pillOnly);
+  init(_props, cx) {
     // Trigger initial fetch and active model detection when Antigravity is active
     if (this.isAntigravityActive()) {
       cx.spawn((cx) => this.refreshAndDetect(cx));
@@ -451,21 +449,6 @@ export default class AntigravityStatus extends View {
     }
   }
 
-  hint(t) {
-    const mac = window()?.platform === "macos";
-    const mod = {
-      cmd: mac ? "⌘" : "Ctrl+",
-      ctrl: mac ? "⌃" : "Ctrl+",
-      shift: mac ? "⇧" : "Shift+",
-      alt: mac ? "⌥" : "Alt+",
-      option: mac ? "⌥" : "Alt+",
-    };
-    const b = keys().find((k) => k.section === "global" && k.action === "app.palette");
-    const parts = b && b.keys.endsWith("--") ? [...b.keys.slice(0, -2).split("-"), "-"] : b?.keys.split("-");
-    const key = parts && parts.map((p) => mod[p.toLowerCase()] ?? p.toUpperCase()).join("");
-    return key ? `${key}  commands` : "commands";
-  }
-
   renderAsciiBar(pct, total = 5, t) {
     const filled = Math.max(0, Math.min(total, Math.round((pct / 100) * total)));
     const empty = total - filled;
@@ -516,76 +499,23 @@ export default class AntigravityStatus extends View {
           .child(div().text_color(dimColor).child(shortLabel))
           .child(this.renderAsciiBar(pct, 5, t))
           .child(div().text_color(pctColor).font_semibold().child(`${pct}%`))
-      )
-      .child(sep());
+      );
   }
 
   render() {
     const t = theme();
-    const space = spaces().find((s) => s.active);
-    const list = agents();
-    const needs = list.filter((a) => a.status === "blocked").length;
-
-    const label = (icon, text) =>
-      h_flex()
-        .gap(6)
-        .items_center()
-        .child(svg(`mods/workspace-chrome/${icon}.svg`).size(13))
-        .child(text);
-
     const isAgActive = this.isAntigravityActive();
 
-    if (this.pillOnly) {
-      return h_flex()
-        .size_full()
-        .px(10)
-        .items_center()
-        .justify_center()
-        .bg(t.chrome)
-        .border_t(1)
-        .border_color(t.border)
-        .text_size(11.8)
-        .text_color(t.muted)
-        .when(isAgActive, (el) => el.child(this.renderProgressText(t)));
-    }
-
-    return div()
-      .relative()
+    return h_flex()
       .size_full()
-      .child(
-        h_flex()
-          .size_full()
-          .px(14)
-          .gap(16)
-          .items_center()
-          .bg(t.chrome)
-          .border_t(1)
-          .border_color(t.border)
-          .text_size(11.8)
-          .text_color(t.muted)
-          .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
-          .when(Boolean(space?.branch), (el) => el.child(label("branch", space.branch)))
-          .child(
-            h_flex()
-              .gap(6)
-              .items_center()
-              .child(div().size(6).rounded(3).bg(t.dim))
-              .child(`${list.length} ${list.length === 1 ? "agent" : "agents"}`)
-              .when(needs > 0, (el) =>
-                el.child(div().text_color(t.blocked).child(`· ${needs} ${needs === 1 ? "needs" : "need"} you`))
-              )
-          )
-          .child(div().flex_1())
-          // AI usage progress pill (displayed when Antigravity agent is active in focused terminal)
-          .when(isAgActive, (el) => el.child(this.renderProgressText(t)))
-          // Palette trigger
-          .child(
-            div()
-              .id("palette")
-              .text_color(t.dim)
-              .on_click(() => run("app.palette"))
-              .child(this.hint(t))
-          )
-      );
+      .pr(14)
+      .items_center()
+      .justify_end()
+      .bg(t.chrome)
+      .border_t(1)
+      .border_color(t.border)
+      .text_size(11.8)
+      .text_color(t.muted)
+      .when(isAgActive, (el) => el.child(this.renderProgressText(t)));
   }
 }

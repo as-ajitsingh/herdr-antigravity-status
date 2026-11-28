@@ -10,7 +10,7 @@ It adds a small meter (like `Flash █████ 95%`) to your bottom bar. Whe
 
 ## What it does
 
-- Renders the Herdr bottom status bar (machine name, git branch, agent counts, and command palette shortcut; uses icons from `workspace-chrome` when installed)
+- Composes cleanly alongside Herdr's `workspace-status` and other status-bar mods in a `"row"` layout
 - Shows your active model name, a five-segment bar, and percentage left
 - Tracks the active model per terminal pane and updates automatically when you switch models
 - Color shifts as quota drops: green above 40%, yellow between 15% and 40%, red below 15%
@@ -67,11 +67,7 @@ Herdr's default `main.json` layout is read-only and reset on every start, so cre
 herdr-app do layout.clone '{"name":"main","as":"main-custom"}'
 ```
 
-Open `~/.config/herdr-app/layouts/main-custom.json` and find the `"status"` block at the bottom.
-
-#### Option A: Composable (Recommended)
-
-Keep Herdr's native `workspace-status` and any other status-bar mods side by side by turning `"status"` into a `"row"` with `"pillOnly": true`:
+Open `~/.config/herdr-app/layouts/main-custom.json`, find the `"status"` block at the bottom, and turn it into a `"row"` so it sits alongside `workspace-status` and any other status-bar mods:
 
 ```json
 {
@@ -92,33 +88,13 @@ Keep Herdr's native `workspace-status` and any other status-bar mods side by sid
       "id": "antigravity-status",
       "type": "block",
       "size": {
-        "px": 150
+        "px": 210
       },
       "content": {
-        "mod": "herdr-antigravity-status",
-        "props": {
-          "pillOnly": true
-        }
+        "mod": "herdr-antigravity-status"
       }
     }
   ]
-}
-```
-
-#### Option B: Standalone
-
-Replace `"workspace-status"` with `"herdr-antigravity-status"` directly:
-
-```json
-{
-  "id": "status",
-  "type": "block",
-  "size": {
-    "px": 28
-  },
-  "content": {
-    "mod": "herdr-antigravity-status"
-  }
 }
 ```
 
