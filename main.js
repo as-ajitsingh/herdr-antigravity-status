@@ -30,7 +30,6 @@ function formatModelQuota(m) {
 export default class AntigravityStatus extends View {
   quota = null;
   fetching = false;
-  showDetails = false;
   lastFetchTime = 0;
   cachedNodeBin = null;
   cachedScriptPath = null;
@@ -168,7 +167,6 @@ export default class AntigravityStatus extends View {
         }
       }
     } catch (e) {
-      // Diagnostic tracking without crashing UI
       if (typeof console !== "undefined" && console.warn) {
         console.warn("[herdr-antigravity-status] Error fetching quota:", e);
       }
@@ -192,109 +190,18 @@ export default class AntigravityStatus extends View {
     return key ? `${key}  commands` : "commands";
   }
 
-  renderDetailsPopup(t) {
-    if (!this.showDetails || !this.quota || !this.quota.models) return div();
-
-    const popupBg = t.raised || t.chrome || "#1e1e2e";
-    const borderColor = t.border || "#3b4252";
-    const fgColor = t.foreground || "#eceff4";
-    const dimColor = t.dim || "#8892b0";
-    const mutedColor = t.muted || "#d8dee9";
-
-    return div()
-      .absolute()
-      .bottom(32)
-      .right(14)
-      .w(320)
-      .p(12)
-      .rounded(8)
-      .bg(popupBg)
-      .border(1)
-      .border_color(borderColor)
-      .shadow_lg()
-      .child(
-        v_flex()
-          .gap(8)
-          .child(
-            h_flex()
-              .justify_between()
-              .items_center()
-              .child(
-                div()
-                  .text_size(11.5)
-                  .font_semibold()
-                  .text_color(fgColor)
-                  .child("Antigravity Model Quotas")
-              )
-              .child(
-                div()
-                  .text_size(10.5)
-                  .text_color(dimColor)
-                  .child(this.quota.email || "Google Account")
-              )
-          )
-          .child(div().h(1).bg(borderColor).w_full())
-          .children(
-            this.quota.models.map((m) => {
-              const { pct, label, resetStr, getStatusColor } = formatModelQuota(m);
-              const color = getStatusColor(t);
-
-              return h_flex()
-                .justify_between()
-                .items_center()
-                .text_size(11)
-                .child(div().text_color(mutedColor).child(label))
-                .child(
-                  h_flex()
-                    .gap(8)
-                    .items_center()
-                    .when(Boolean(resetStr && pct < 100), (el) =>
-                      el.child(div().text_size(9.5).text_color(dimColor).child(`resets ${resetStr}`))
-                    )
-                    .child(
-                      div()
-                        .w(32)
-                        .text_right()
-                        .font_semibold()
-                        .text_color(color)
-                        .child(`${pct}%`)
-                    )
-                );
-            })
-          )
-          .child(div().h(1).bg(borderColor).w_full())
-          .child(
-            h_flex()
-              .justify_between()
-              .items_center()
-              .text_size(10)
-              .text_color(dimColor)
-              .child(div().child("Click pill to close · auto-refreshes"))
-              .child(
-                div()
-                  .id("refresh-btn")
-                  .cursor_pointer()
-                  .on_click((_e, cx) => {
-                    this.refresh();
-                    cx.notify();
-                  })
-                  .child(this.fetching ? "Refreshing..." : "↻ Refresh now")
-              )
-          )
-      );
-  }
-
   renderAsciiBar(pct, total = 5, t) {
     const filled = Math.max(0, Math.min(total, Math.round((pct / 100) * total)));
     const empty = total - filled;
-    const green = t.accent || "#22c55e";
-    const greyTile = t.border || "#525866";
+    // Smart color cues: Green/Accent (>40%), Amber (15-40%), Red (<15%)
+    const barColor = pct >= 40 ? (t.accent || "#22c55e") : pct >= 15 ? "#eab308" : "#ef4444";
+    const emptyColor = t.border || "#525866";
 
     return h_flex()
       .gap(0)
       .items_center()
-      .when(filled > 0, (el) => el.child(div().text_color(green).child("█".repeat(filled))))
-      .when(empty > 0, (el) => el.child(div().text_color(greyTile).child("█".repeat(empty))));
+      .when(filled > 0, (el) => el.child(div().text_color(barColor).child("█".repeat(filled))))
+      .when(empty > 0, (el) => el.child(div().text_color(emptyColor).child("█".repeat(empty))));
   }
 
   renderProgressText(t) {
@@ -303,12 +210,13 @@ export default class AntigravityStatus extends View {
     }
 
     const flash = this.quota.models.find((m) => m.label?.includes("Flash (Medium)")) || this.quota.models[0];
-    const { pct, label } = formatModelQuota(flash);
+    const { pct, label, getStatusColor } = formatModelQuota(flash);
     const shortLabel = label.includes("Flash") ? "Flash" : label.split(" ")[0] || "AI";
 
     const borderColor = t.border || (t.dim ? `${t.dim}88` : "#525866");
     const dimColor = t.dim || "#8892b0";
     const sep = () => div().w(1).h(12).bg(borderColor);
+    const pctColor = getStatusColor(t);
 
     const iconPath = `mods/${this.modDirName}/antigravity.svg`;
 
@@ -324,13 +232,14 @@ export default class AntigravityStatus extends View {
           .items_center()
           .cursor_pointer()
           .on_click((_e, cx) => {
-            this.showDetails = !this.showDetails;
+            // Click to trigger an immediate quota refresh
+            this.refresh();
             cx.notify();
           })
           .child(svg(iconPath).size(13))
           .child(div().text_color(dimColor).child(shortLabel))
           .child(this.renderAsciiBar(pct, 5, t))
-          .child(div().text_color(dimColor).child(`${pct}%`))
+          .child(div().text_color(pctColor).font_semibold().child(`${pct}%`))
       )
       .child(sep());
   }
@@ -377,7 +286,7 @@ export default class AntigravityStatus extends View {
               )
           )
           .child(div().flex_1())
-          // AI usage progress text (only shown when Antigravity agent is active)
+          // AI usage progress pill (displayed when Antigravity agent is active in focused terminal)
           .when(isAgActive, (el) => el.child(this.renderProgressText(t)))
           // Palette trigger
           .child(
@@ -387,7 +296,6 @@ export default class AntigravityStatus extends View {
               .on_click(() => run("app.palette"))
               .child(this.hint(t))
           )
-      )
-      .when(this.showDetails && isAgActive, (el) => el.child(this.renderDetailsPopup(t)));
+      );
   }
 }
