@@ -46,10 +46,11 @@ function install() {
   }
 
   const modsDir = path.join(herdrDir, "mods");
-  const targetDir = path.join(modsDir, "antigravity-status");
+  const targetDir = path.join(modsDir, "herdr-antigravity-status");
+  const legacyDir = path.join(modsDir, "antigravity-status");
 
   // Check if running from within the target directory itself (e.g. dev work)
-  if (path.resolve(pkgRoot) === path.resolve(targetDir)) {
+  if (path.resolve(pkgRoot) === path.resolve(targetDir) || path.resolve(pkgRoot) === path.resolve(legacyDir)) {
     console.log("[herdr-antigravity-status] Running in local mod development directory; skipping auto-install.");
     process.exit(0);
   }
@@ -102,7 +103,7 @@ function install() {
       id: "status",
       type: "block",
       size: { px: 28 },
-      content: { mod: "antigravity-status" }
+      content: { mod: "herdr-antigravity-status" }
     }, null, 2));
     console.log("\nThen restart Herdr to see live Antigravity quota.\n");
   } catch (err) {

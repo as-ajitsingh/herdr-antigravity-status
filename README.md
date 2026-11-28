@@ -40,7 +40,7 @@ Or install via npm:
 npm install -g herdr-antigravity-status
 ```
 
-The installer detects your Herdr installation, places the mod in `~/.config/herdr-app/mods/antigravity-status`, and configures dependencies automatically.
+The installer detects your Herdr installation, places the mod in `~/.config/herdr-app/mods/herdr-antigravity-status`, and configures dependencies automatically.
 
 ### From Herdr Mods Directory
 
@@ -52,8 +52,8 @@ npm install herdr-antigravity-status
 ### From git
 
 ```bash
-git clone https://github.com/as-ajitsingh/herdr-antigravity-status.git ~/.config/herdr-app/mods/antigravity-status
-cd ~/.config/herdr-app/mods/antigravity-status
+git clone https://github.com/as-ajitsingh/herdr-antigravity-status.git ~/.config/herdr-app/mods/herdr-antigravity-status
+cd ~/.config/herdr-app/mods/herdr-antigravity-status
 npm install --production
 ```
 
@@ -69,12 +69,12 @@ Open your Herdr layout config (usually `~/.config/herdr-app/layouts/main-custom.
     "px": 28
   },
   "content": {
-    "mod": "antigravity-status"
+    "mod": "herdr-antigravity-status"
   }
 }
 ```
 
-If you installed through npm, both `"antigravity-status"` and `"herdr-antigravity-status"` work.
+If you installed through npm or git, both `"herdr-antigravity-status"` and `"antigravity-status"` work.
 
 Save the file and restart Herdr. Launch Antigravity in any terminal pane, and the quota meter appears on the status bar.
 

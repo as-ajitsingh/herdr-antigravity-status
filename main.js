@@ -143,7 +143,7 @@ export default class AntigravityStatus extends View {
   lastFetchTime = 0;
   cachedNodeBin = null;
   cachedScriptPath = null;
-  modDirName = "antigravity-status";
+  modDirName = "herdr-antigravity-status";
 
   detectedModels = new Map();
   detectingModel = false;
@@ -335,8 +335,8 @@ export default class AntigravityStatus extends View {
 
     const base = appHome();
     const candidateFolders = [
-      "antigravity-status",
       "herdr-antigravity-status",
+      "antigravity-status",
     ];
 
     for (const folder of candidateFolders) {
