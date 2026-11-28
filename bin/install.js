@@ -119,13 +119,23 @@ function install() {
     console.log(`  ${targetDir}\n`);
     console.log("👉 1. Clone Herdr's default layout (skip if you already have a custom layout):");
     console.log("   herdr-app do layout.clone '{\"name\":\"main\",\"as\":\"main-custom\"}'\n");
-    console.log("👉 2. In ~/.config/herdr-app/layouts/main-custom.json, update the \"status\" block to:");
+    console.log("👉 2. In ~/.config/herdr-app/layouts/main-custom.json, update the \"status\" block");
+    console.log("   (use a \"row\" with \"pillOnly\": true to keep workspace-status & other mods):");
     console.log(JSON.stringify({
       id: "status",
-      type: "block",
+      type: "row",
       size: { px: 28 },
-      content: { mod: "herdr-antigravity-status" }
+      children: [
+        { id: "workspace-status", type: "block", content: { mod: "workspace-status" } },
+        {
+          id: "antigravity-status",
+          type: "block",
+          size: { px: 150 },
+          content: { mod: "herdr-antigravity-status", props: { pillOnly: true } }
+        }
+      ]
     }, null, 2));
+    console.log("\n   Or replace \"mod\": \"workspace-status\" with \"mod\": \"herdr-antigravity-status\" for standalone mode.");
     console.log("\nSave the file (or restart Herdr) to see live Antigravity quota.\n");
   } catch (err) {
     console.warn(`[herdr-antigravity-status] Note: Could not auto-install to mods directory: ${err.message}`);
