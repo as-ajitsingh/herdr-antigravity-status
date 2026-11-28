@@ -184,7 +184,7 @@ export default class AntigravityStatus extends View {
   detectedModels = new Map();
   detectingModel = false;
   lastFocusedTerm = null;
-  selectedModelIndex = null;
+  pillOnly = false;
 
   async refreshAndDetect(cx) {
     await Promise.all([this.refresh(), this.detectModelForFocused(cx)]);
@@ -192,6 +192,7 @@ export default class AntigravityStatus extends View {
   }
 
   init(props, cx) {
+    this.pillOnly = Boolean(props?.pillOnly);
     // Trigger initial fetch and active model detection when Antigravity is active
     if (this.isAntigravityActive()) {
       cx.spawn((cx) => this.refreshAndDetect(cx));
@@ -272,7 +273,6 @@ export default class AntigravityStatus extends View {
     let focusChanged = false;
     if (termAddress !== this.lastFocusedTerm) {
       this.lastFocusedTerm = termAddress;
-      this.selectedModelIndex = null;
       focusChanged = true;
     }
 
@@ -345,16 +345,7 @@ export default class AntigravityStatus extends View {
       return null;
     }
 
-    // 1. Manual user cycle override (validate bounds against current quota list)
-    if (this.selectedModelIndex !== null) {
-      if (this.selectedModelIndex >= 0 && this.selectedModelIndex < this.quota.models.length) {
-        const m = this.quota.models[this.selectedModelIndex];
-        return { model: m, labelName: m.label };
-      }
-      this.selectedModelIndex = null;
-    }
-
-    // 2. Check detected model for current focused terminal
+    // Check detected model for current focused terminal
     const f = focused();
     const termAddress = f?.terminal;
     const detectedName = termAddress ? this.detectedModels.get(termAddress) : null;
@@ -449,12 +440,6 @@ export default class AntigravityStatus extends View {
         const data = JSON.parse(res.stdout);
         if (data && data.models) {
           this.quota = data;
-          if (
-            this.selectedModelIndex !== null &&
-            (this.selectedModelIndex < 0 || this.selectedModelIndex >= data.models.length)
-          ) {
-            this.selectedModelIndex = null;
-          }
         }
       }
     } catch (e) {
@@ -523,16 +508,8 @@ export default class AntigravityStatus extends View {
           .gap(8)
           .items_center()
           .on_click((_e, cx) => {
-            // Cycle through available models if user clicks, and trigger refresh
-            if (this.quota && this.quota.models && this.quota.models.length > 1) {
-              const active = this.getCurrentModel();
-              const currentIndex = active?.model ? this.quota.models.indexOf(active.model) : -1;
-              this.selectedModelIndex = (currentIndex + 1) % this.quota.models.length;
-            }
-            cx.notify();
             cx.spawn(async (cx) => {
-              await this.refresh();
-              cx.notify();
+              await this.refreshAndDetect(cx);
             });
           })
           .child(svg(iconPath).size(13))
@@ -557,6 +534,20 @@ export default class AntigravityStatus extends View {
         .child(text);
 
     const isAgActive = this.isAntigravityActive();
+
+    if (this.pillOnly) {
+      return h_flex()
+        .size_full()
+        .px(10)
+        .items_center()
+        .justify_center()
+        .bg(t.chrome)
+        .border_t(1)
+        .border_color(t.border)
+        .text_size(11.8)
+        .text_color(t.muted)
+        .when(isAgActive, (el) => el.child(this.renderProgressText(t)));
+    }
 
     return div()
       .relative()

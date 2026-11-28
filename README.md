@@ -15,7 +15,7 @@ It adds a small meter (like `Flash █████ 95%`) to your bottom bar. Whe
 - Tracks the active model per terminal pane and updates automatically when you switch models
 - Color shifts as quota drops: green above 40%, yellow between 15% and 40%, red below 15%
 - Polls every 30 seconds while an Antigravity session runs
-- Click the pill to cycle through available models and trigger an instant refresh
+- Click the pill to trigger an instant refresh
 - Stays hidden when the active terminal pane runs standard shell tools instead of `antigravity` or `agy`
 
 No extra API keys or tokens to manage. It pulls your session straight from `antigravity-usage`.
@@ -67,7 +67,47 @@ Herdr's default `main.json` layout is read-only and reset on every start, so cre
 herdr-app do layout.clone '{"name":"main","as":"main-custom"}'
 ```
 
-Open `~/.config/herdr-app/layouts/main-custom.json`, find the `"status"` block at the bottom, and replace `"workspace-status"` with `"herdr-antigravity-status"`:
+Open `~/.config/herdr-app/layouts/main-custom.json` and find the `"status"` block at the bottom.
+
+#### Option A: Composable (Recommended)
+
+Keep Herdr's native `workspace-status` and any other status-bar mods side by side by turning `"status"` into a `"row"` with `"pillOnly": true`:
+
+```json
+{
+  "id": "status",
+  "type": "row",
+  "size": {
+    "px": 28
+  },
+  "children": [
+    {
+      "id": "workspace-status",
+      "type": "block",
+      "content": {
+        "mod": "workspace-status"
+      }
+    },
+    {
+      "id": "antigravity-status",
+      "type": "block",
+      "size": {
+        "px": 150
+      },
+      "content": {
+        "mod": "herdr-antigravity-status",
+        "props": {
+          "pillOnly": true
+        }
+      }
+    }
+  ]
+}
+```
+
+#### Option B: Standalone
+
+Replace `"workspace-status"` with `"herdr-antigravity-status"` directly:
 
 ```json
 {
