@@ -230,9 +230,8 @@ export default class AntigravityStatus extends View {
           .id("antigravity-quota")
           .gap(8)
           .items_center()
-          .cursor_pointer()
           .on_click((_e, cx) => {
-            // Click to trigger an immediate quota refresh
+            // Optional click to trigger immediate quota refresh
             this.refresh();
             cx.notify();
           })
