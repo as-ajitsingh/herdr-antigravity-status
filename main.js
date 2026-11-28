@@ -1,17 +1,53 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { spaces, agents, theme, run, window, keys, exec, appHome, terminals, focused } from "herdr";
+import { spaces, agents, theme, run, window, keys, exec, appHome, home, terminals, focused } from "herdr";
+
+/**
+ * Format model quota information into a presentation-friendly representation.
+ * @param {object} m - Raw model quota item
+ */
+function formatModelQuota(m) {
+  const pct = Math.max(0, Math.min(100, Math.round((m.remainingPercentage ?? 0) * 100)));
+  const label = m.label
+    ?.replace(/^Gemini 3\.8\s+/i, "")
+    ?.replace(/\s*\(Thinking\)$/i, "") || m.modelId || "AI";
+
+  let resetStr = "";
+  if (m.timeUntilResetMs && m.timeUntilResetMs > 0) {
+    const mins = Math.round(m.timeUntilResetMs / 60000);
+    resetStr = mins > 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`;
+  }
+
+  const getStatusColor = (t) => {
+    if (pct >= 40) return t.accent || "#22c55e";
+    if (pct >= 15) return "#eab308";
+    return "#ef4444";
+  };
+
+  return { pct, label, resetStr, getStatusColor };
+}
 
 export default class AntigravityStatus extends View {
   quota = null;
   fetching = false;
   showDetails = false;
   lastFetchTime = 0;
+  cachedNodeBin = null;
+  cachedScriptPath = null;
+  modDirName = "antigravity-status";
 
   init(props, cx) {
     this.cx = cx;
 
-    // Check periodically only if Antigravity is active
+    // Trigger initial fetch when Antigravity is active
+    if (this.isAntigravityActive()) {
+      cx.spawn(async (cx) => {
+        await this.refresh();
+        cx.notify();
+      });
+    }
+
+    // Check periodically only when Antigravity is active
     cx.timer.every(30000, (cx) => {
       if (this.isAntigravityActive()) {
         cx.spawn(async (cx) => {
@@ -26,14 +62,13 @@ export default class AntigravityStatus extends View {
     const f = focused();
     if (!f || !f.terminal) return false;
 
-    // 1. Check exact focused terminal from core terminals
+    // 1. Check focused terminal from core terminals
     const term = terminals().find((t) => t.address === f.terminal);
     if (term) {
       const agentName = term.agent?.toLowerCase() ?? "";
-      if (agentName === "antigravity" || agentName.includes("antigravity")) {
+      if (agentName.includes("antigravity")) {
         return true;
       }
-      // If it's another agent (e.g. codex, claude) or plain shell, strictly false
       if (agentName) {
         return false;
       }
@@ -44,7 +79,7 @@ export default class AntigravityStatus extends View {
       }
     }
 
-    // 2. Check if agents() has an entry strictly matching this terminal address
+    // 2. Check if agents() contains an entry matching this terminal address
     const ag = agents().find((a) => a.address === f.terminal);
     if (ag) {
       const app = ag.app?.toLowerCase() ?? "";
@@ -59,37 +94,71 @@ export default class AntigravityStatus extends View {
   }
 
   async findNodePath() {
-    // Check common paths for node
+    if (this.cachedNodeBin) return this.cachedNodeBin;
+
+    // Check if 'node' is available directly in the user's environment PATH
+    const whichRes = await exec("which", ["node"]).catch(() => null);
+    if (whichRes && whichRes.code === 0 && whichRes.stdout?.trim()) {
+      this.cachedNodeBin = whichRes.stdout.trim().split("\n")[0];
+      return this.cachedNodeBin;
+    }
+
+    // Platform-standard candidate paths
+    const userHome = home();
     const candidates = [
       "node",
-      "/Users/ajitsingh/.nvm/versions/node/v22.15.1/bin/node",
+      `${userHome}/.nvm/current/bin/node`,
       "/opt/homebrew/bin/node",
       "/usr/local/bin/node",
       "/usr/bin/node",
+      "/bin/node",
     ];
+
     for (const bin of candidates) {
       const res = await exec(bin, ["-v"]).catch(() => null);
-      if (res && res.code === 0) return bin;
+      if (res && res.code === 0) {
+        this.cachedNodeBin = bin;
+        return bin;
+      }
     }
+
     return "node";
+  }
+
+  async findScriptPath() {
+    if (this.cachedScriptPath) return this.cachedScriptPath;
+
+    const base = appHome();
+    const candidateFolders = [
+      "antigravity-status",
+      "herdr-antigravity-status",
+    ];
+
+    for (const folder of candidateFolders) {
+      const p = `${base}/mods/${folder}/node_modules/antigravity-usage/dist/index.js`;
+      const test = await exec("test", ["-f", p]).catch(() => null);
+      if (test && test.code === 0) {
+        this.modDirName = folder;
+        this.cachedScriptPath = p;
+        return p;
+      }
+    }
+
+    // Fallback default
+    this.cachedScriptPath = `${base}/mods/${this.modDirName}/node_modules/antigravity-usage/dist/index.js`;
+    return this.cachedScriptPath;
   }
 
   async refresh() {
     if (this.fetching) return;
     if (!this.isAntigravityActive()) return;
     this.fetching = true;
+
     try {
-      const modDir = `${appHome()}/mods/antigravity-status`;
-      const scriptPath = `${modDir}/node_modules/antigravity-usage/dist/index.js`;
-
       const nodeBin = await this.findNodePath();
-      let res = await exec(nodeBin, [scriptPath, "--json"], { timeout: 8000 }).catch(() => null);
+      const scriptPath = await this.findScriptPath();
 
-      // If local node_modules is missing for any reason, try auto-installing
-      if (!res || res.code !== 0) {
-        await exec("npm", ["install", "--production"], { cwd: modDir, timeout: 20000 }).catch(() => null);
-        res = await exec(nodeBin, [scriptPath, "--json"], { timeout: 8000 }).catch(() => null);
-      }
+      const res = await exec(nodeBin, [scriptPath, "--json"], { timeout: 8000 }).catch(() => null);
 
       if (res && res.code === 0 && res.stdout) {
         const data = JSON.parse(res.stdout);
@@ -98,8 +167,11 @@ export default class AntigravityStatus extends View {
           this.lastFetchTime = Date.now();
         }
       }
-    } catch (_e) {
-      // Keep previous quota if available
+    } catch (e) {
+      // Diagnostic tracking without crashing UI
+      if (typeof console !== "undefined" && console.warn) {
+        console.warn("[herdr-antigravity-status] Error fetching quota:", e);
+      }
     } finally {
       this.fetching = false;
     }
@@ -107,7 +179,13 @@ export default class AntigravityStatus extends View {
 
   hint(t) {
     const mac = window()?.platform === "macos";
-    const mod = { cmd: mac ? "⌘" : "Ctrl+", ctrl: mac ? "⌃" : "Ctrl+", shift: mac ? "⇧" : "Shift+", alt: mac ? "⌥" : "Alt+", option: mac ? "⌥" : "Alt+" };
+    const mod = {
+      cmd: mac ? "⌘" : "Ctrl+",
+      ctrl: mac ? "⌃" : "Ctrl+",
+      shift: mac ? "⇧" : "Shift+",
+      alt: mac ? "⌥" : "Alt+",
+      option: mac ? "⌥" : "Alt+",
+    };
     const b = keys().find((k) => k.section === "global" && k.action === "app.palette");
     const parts = b && b.keys.endsWith("--") ? [...b.keys.slice(0, -2).split("-"), "-"] : b?.keys.split("-");
     const key = parts && parts.map((p) => mod[p.toLowerCase()] ?? p.toUpperCase()).join("");
@@ -117,6 +195,12 @@ export default class AntigravityStatus extends View {
   renderDetailsPopup(t) {
     if (!this.showDetails || !this.quota || !this.quota.models) return div();
 
+    const popupBg = t.raised || t.chrome || "#1e1e2e";
+    const borderColor = t.border || "#3b4252";
+    const fgColor = t.foreground || "#eceff4";
+    const dimColor = t.dim || "#8892b0";
+    const mutedColor = t.muted || "#d8dee9";
+
     return div()
       .absolute()
       .bottom(32)
@@ -124,9 +208,9 @@ export default class AntigravityStatus extends View {
       .w(320)
       .p(12)
       .rounded(8)
-      .bg(t.raised || t.chrome || "#1e1e2e")
+      .bg(popupBg)
       .border(1)
-      .border_color(t.border)
+      .border_color(borderColor)
       .shadow_lg()
       .child(
         v_flex()
@@ -139,36 +223,33 @@ export default class AntigravityStatus extends View {
                 div()
                   .text_size(11.5)
                   .font_semibold()
-                  .text_color(t.foreground)
+                  .text_color(fgColor)
                   .child("Antigravity Model Quotas")
               )
               .child(
                 div()
                   .text_size(10.5)
-                  .text_color(t.dim)
+                  .text_color(dimColor)
                   .child(this.quota.email || "Google Account")
               )
           )
-          .child(div().h(1).bg(t.border).w_full())
+          .child(div().h(1).bg(borderColor).w_full())
           .children(
             this.quota.models.map((m) => {
-              const pct = Math.round((m.remainingPercentage ?? 0) * 100);
-              const color = pct >= 40 ? t.accent || "#22c55e" : pct >= 15 ? "#eab308" : "#ef4444";
-              const label = m.label?.replace("Gemini 3.8 ", "").replace(" (Thinking)", "") || m.modelId;
-              const mins = m.timeUntilResetMs ? Math.round(m.timeUntilResetMs / 60000) : null;
-              const resetStr = mins ? (mins > 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`) : "";
+              const { pct, label, resetStr, getStatusColor } = formatModelQuota(m);
+              const color = getStatusColor(t);
 
               return h_flex()
                 .justify_between()
                 .items_center()
                 .text_size(11)
-                .child(div().text_color(t.muted).child(label))
+                .child(div().text_color(mutedColor).child(label))
                 .child(
                   h_flex()
                     .gap(8)
                     .items_center()
                     .when(Boolean(resetStr && pct < 100), (el) =>
-                      el.child(div().text_size(9.5).text_color(t.dim).child(`resets ${resetStr}`))
+                      el.child(div().text_size(9.5).text_color(dimColor).child(`resets ${resetStr}`))
                     )
                     .child(
                       div()
@@ -181,13 +262,13 @@ export default class AntigravityStatus extends View {
                 );
             })
           )
-          .child(div().h(1).bg(t.border).w_full())
+          .child(div().h(1).bg(borderColor).w_full())
           .child(
             h_flex()
               .justify_between()
               .items_center()
               .text_size(10)
-              .text_color(t.dim)
+              .text_color(dimColor)
               .child(div().child("Click pill to close · auto-refreshes"))
               .child(
                 div()
@@ -206,7 +287,7 @@ export default class AntigravityStatus extends View {
   renderAsciiBar(pct, total = 5, t) {
     const filled = Math.max(0, Math.min(total, Math.round((pct / 100) * total)));
     const empty = total - filled;
-    const green = "#22c55e";
+    const green = t.accent || "#22c55e";
     const greyTile = t.border || "#525866";
 
     return h_flex()
@@ -222,10 +303,14 @@ export default class AntigravityStatus extends View {
     }
 
     const flash = this.quota.models.find((m) => m.label?.includes("Flash (Medium)")) || this.quota.models[0];
-    const pct = Math.max(0, Math.min(100, Math.round((flash.remainingPercentage ?? 1) * 100)));
-    const shortLabel = flash.label?.includes("Flash") ? "Flash" : flash.label?.split(" ")[0] || "AI";
+    const { pct, label } = formatModelQuota(flash);
+    const shortLabel = label.includes("Flash") ? "Flash" : label.split(" ")[0] || "AI";
 
-    const sep = () => div().w(1).h(12).bg(t.border || (t.dim ? `${t.dim}88` : "#525866"));
+    const borderColor = t.border || (t.dim ? `${t.dim}88` : "#525866");
+    const dimColor = t.dim || "#8892b0";
+    const sep = () => div().w(1).h(12).bg(borderColor);
+
+    const iconPath = `mods/${this.modDirName}/antigravity.svg`;
 
     return h_flex()
       .id("antigravity-quota-wrapper")
@@ -242,10 +327,10 @@ export default class AntigravityStatus extends View {
             this.showDetails = !this.showDetails;
             cx.notify();
           })
-          .child(svg("mods/antigravity-status/antigravity.svg").size(13))
-          .child(div().text_color(t.dim).child(shortLabel))
+          .child(svg(iconPath).size(13))
+          .child(div().text_color(dimColor).child(shortLabel))
           .child(this.renderAsciiBar(pct, 5, t))
-          .child(div().text_color(t.dim).child(`${pct}%`))
+          .child(div().text_color(dimColor).child(`${pct}%`))
       )
       .child(sep());
   }
@@ -255,6 +340,7 @@ export default class AntigravityStatus extends View {
     const space = spaces().find((s) => s.active);
     const list = agents();
     const needs = list.filter((a) => a.status === "blocked").length;
+
     const label = (icon, text) =>
       h_flex()
         .gap(6)
@@ -263,12 +349,6 @@ export default class AntigravityStatus extends View {
         .child(text);
 
     const isAgActive = this.isAntigravityActive();
-    if (isAgActive && !this.quota && !this.fetching && this.cx) {
-      this.cx.spawn(async (cx) => {
-        await this.refresh();
-        cx.notify();
-      });
-    }
 
     return div()
       .relative()

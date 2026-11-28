@@ -1,9 +1,52 @@
 {
   "name": "herdr-antigravity-status",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Herdr bottom status panel with real-time Antigravity AI quota and usage progress pill",
   "main": "main.js",
+  "license": "MIT",
+  "author": "Ajit Singh",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/as-ajitsingh/herdr-antigravity-status.git"
+  },
+  "bugs": {
+    "url": "https://github.com/as-ajitsingh/herdr-antigravity-status/issues"
+  },
+  "homepage": "https://github.com/as-ajitsingh/herdr-antigravity-status#readme",
+  "keywords": [
+    "herdr",
+    "herdr-mod",
+    "antigravity",
+    "status-bar",
+    "ai-quota",
+    "gemini"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "main.js",
+    "mod.json",
+    "antigravity.svg",
+    "README.md"
+  ],
   "dependencies": {
     "antigravity-usage": "^0.2.9"
+  },
+  "peerDependencies": {
+    "gpui-base": "*",
+    "gpui-kit": "*",
+    "herdr": "*"
+  },
+  "peerDependenciesMeta": {
+    "gpui-base": {
+      "optional": true
+    },
+    "gpui-kit": {
+      "optional": true
+    },
+    "herdr": {
+      "optional": true
+    }
   }
 }
