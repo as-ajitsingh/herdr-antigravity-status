@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { spaces, agents, theme, run, window, keys, exec, appHome, home, terminals, focused } from "herdr";
+import { spaces, agents, theme, run, window, keys, exec, appHome, home, terminals, focused, hc, readTextFile } from "herdr";
 
 /**
  * Format model quota information into a presentation-friendly representation.
@@ -9,7 +9,7 @@ import { spaces, agents, theme, run, window, keys, exec, appHome, home, terminal
 function formatModelQuota(m) {
   const pct = Math.max(0, Math.min(100, Math.round((m.remainingPercentage ?? 0) * 100)));
   const label = m.label
-    ?.replace(/^Gemini 3\.8\s+/i, "")
+    ?.replace(/^Gemini(\s+[\d.]+)?\s+/i, "")
     ?.replace(/\s*\(Thinking\)$/i, "") || m.modelId || "AI";
 
   let resetStr = "";
@@ -27,6 +27,116 @@ function formatModelQuota(m) {
   return { pct, label, resetStr, getStatusColor };
 }
 
+/**
+ * Produce a clean, concise short label for the status pill.
+ * @param {string} label
+ */
+function getShortModelLabel(label) {
+  if (!label) return "AI";
+  if (/sonnet/i.test(label)) return "Sonnet";
+  if (/opus/i.test(label)) return "Opus";
+  if (/pro/i.test(label)) return "Pro";
+  if (/hydrogen/i.test(label)) return "Hydrogen";
+  if (/flash/i.test(label)) return "Flash";
+  if (/gpt/i.test(label)) return "GPT";
+  return label.replace(/^Gemini(\s+[\d.]+)?\s+/i, "").split(" ")[0] || "AI";
+}
+
+/**
+ * Extract active model name from terminal screen buffer.
+ * @param {string} text
+ */
+function extractModelFromScreen(text) {
+  if (!text) return null;
+  const lines = text.split("\n");
+
+  // Check from bottom up for the most recent model indicator
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i].trim();
+    if (!line) continue;
+
+    // Pattern 1: TUI prompt status line: "(auto|plan|chat|code) · <Model> [· mode / (Thinking)]"
+    const autoMatch = line.match(/(?:auto|plan|chat|code)\s*·\s*([^·\n]+?)(?:\s*·|\s*$)/i);
+    if (autoMatch) {
+      return autoMatch[1].trim();
+    }
+
+    // Pattern 2: "Model set to <Model>"
+    const setMatch = line.match(/Model set to\s+(.+)$/i);
+    if (setMatch) {
+      return setMatch[1].trim();
+    }
+  }
+
+  // Pattern 3: Startup banner: line after email (e.g. "Gemini 3.8 Flash (Medium)")
+  for (let i = 0; i < lines.length - 1; i++) {
+    if (lines[i].includes("@") && lines[i + 1]) {
+      const bannerMatch = lines[i + 1].match(/(Gemini|Claude|GPT)[^\n]+/i);
+      if (bannerMatch) {
+        return bannerMatch[0].trim();
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Match a detected model name against available models in quota snapshot.
+ * @param {string} extracted
+ * @param {Array} models
+ */
+function findMatchingModel(extracted, models) {
+  if (!models || models.length === 0) return null;
+  if (!extracted) {
+    const flash = models.find((m) => (m.label || "").includes("Flash (Medium)"));
+    return flash || models[0];
+  }
+  const norm = extracted.toLowerCase().trim();
+
+  // 1. Exact match on label or modelId
+  let found = models.find((m) => m.label?.toLowerCase() === norm || m.modelId?.toLowerCase() === norm);
+  if (found) return found;
+
+  // 2. Keyword-based matching
+  if (norm.includes("sonnet")) {
+    found = models.find((m) => (m.label || m.modelId || "").toLowerCase().includes("sonnet"));
+    if (found) return found;
+  }
+  if (norm.includes("opus")) {
+    found = models.find((m) => (m.label || m.modelId || "").toLowerCase().includes("opus"));
+    if (found) return found;
+  }
+  if (norm.includes("pro")) {
+    found = models.find((m) => (m.label || m.modelId || "").toLowerCase().includes("pro"));
+    if (found) return found;
+  }
+  if (norm.includes("gpt")) {
+    found = models.find((m) => (m.label || m.modelId || "").toLowerCase().includes("gpt"));
+    if (found) return found;
+  }
+  if (norm.includes("hydrogen")) {
+    found = models.find((m) => (m.label || m.modelId || "").toLowerCase().includes("hydrogen"));
+    if (found) return found;
+    // Hydrogen is Gemini-tier, maps to Gemini Flash/Pro pool
+    const gemini = models.find((m) => (m.label || "").includes("Flash (Medium)")) || models[0];
+    if (gemini) return gemini;
+  }
+  if (norm.includes("flash") || norm.includes("gemini")) {
+    const gemini =
+      models.find((m) => (m.label || "").includes("Flash (Medium)")) ||
+      models.find((m) => (m.label || "").toLowerCase().includes("flash")) ||
+      models[0];
+    if (gemini) return gemini;
+  }
+
+  // 3. Substring match
+  found = models.find((m) => m.label?.toLowerCase().includes(norm) || norm.includes(m.label?.toLowerCase()));
+  if (found) return found;
+
+  return models.find((m) => (m.label || "").includes("Flash (Medium)")) || models[0];
+}
+
 export default class AntigravityStatus extends View {
   quota = null;
   fetching = false;
@@ -35,23 +145,37 @@ export default class AntigravityStatus extends View {
   cachedScriptPath = null;
   modDirName = "antigravity-status";
 
+  detectedModels = new Map();
+  detectingModel = false;
+  lastFocusedTerm = null;
+  selectedModelIndex = null;
+
   init(props, cx) {
     this.cx = cx;
 
-    // Trigger initial fetch when Antigravity is active
+    // Trigger initial fetch and active model detection when Antigravity is active
     if (this.isAntigravityActive()) {
       cx.spawn(async (cx) => {
-        await this.refresh();
+        await Promise.all([this.refresh(), this.detectModelForFocused(cx)]);
         cx.notify();
       });
     }
 
-    // Check periodically only when Antigravity is active
+    // Periodic quota refresh (every 30 seconds)
     cx.timer.every(30000, (cx) => {
       if (this.isAntigravityActive()) {
         cx.spawn(async (cx) => {
-          await this.refresh();
+          await Promise.all([this.refresh(), this.detectModelForFocused(cx)]);
           cx.notify();
+        });
+      }
+    });
+
+    // Fast check (every 2 seconds) to track model switches (/model or window focus)
+    cx.timer.every(2000, (cx) => {
+      if (this.isAntigravityActive()) {
+        cx.spawn(async (cx) => {
+          await this.detectModelForFocused(cx);
         });
       }
     });
@@ -90,6 +214,88 @@ export default class AntigravityStatus extends View {
     }
 
     return false;
+  }
+
+  async detectModelForFocused(cx) {
+    const f = focused();
+    if (!f || !f.terminal) return;
+    const termAddress = f.terminal;
+
+    if (this.detectingModel) return;
+    this.detectingModel = true;
+
+    try {
+      let detectedName = null;
+
+      // 1. Try reading terminal screen using hc
+      try {
+        let hcRes = null;
+        if (typeof hc === "function") {
+          hcRes = await hc(["read", termAddress]).catch(() => null);
+        }
+        if (!hcRes || hcRes.code !== 0) {
+          hcRes = await exec("hc", ["read", termAddress]).catch(() => null);
+        }
+        if (hcRes && hcRes.code === 0 && hcRes.stdout) {
+          detectedName = extractModelFromScreen(hcRes.stdout);
+        }
+      } catch (_) {}
+
+      // 2. Fallback: Check ~/.gemini/antigravity-cli/settings.json
+      if (!detectedName) {
+        try {
+          const settingsPath = `${home()}/.gemini/antigravity-cli/settings.json`;
+          let content = null;
+          if (typeof readTextFile === "function") {
+            content = await readTextFile(settingsPath).catch(() => null);
+          }
+          if (!content) {
+            const res = await exec("cat", [settingsPath]).catch(() => null);
+            if (res && res.code === 0 && res.stdout) {
+              content = res.stdout;
+            }
+          }
+          if (content) {
+            const parsed = JSON.parse(content);
+            if (parsed && parsed.model) {
+              detectedName = parsed.model;
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (detectedName && detectedName !== this.detectedModels.get(termAddress)) {
+        this.detectedModels.set(termAddress, detectedName);
+        if (cx && cx.notify) {
+          cx.notify();
+        }
+      }
+    } finally {
+      this.detectingModel = false;
+    }
+  }
+
+  getCurrentModel() {
+    if (!this.quota || !this.quota.models || this.quota.models.length === 0) {
+      return null;
+    }
+
+    // 1. Manual user cycle override
+    if (this.selectedModelIndex !== null && this.quota.models[this.selectedModelIndex]) {
+      const m = this.quota.models[this.selectedModelIndex];
+      return { model: m, labelName: m.label };
+    }
+
+    // 2. Check detected model for current focused terminal
+    const f = focused();
+    const termAddress = f?.terminal;
+    const detectedName = termAddress ? this.detectedModels.get(termAddress) : null;
+
+    const matched = findMatchingModel(detectedName, this.quota.models);
+    return {
+      model: matched || this.quota.models[0],
+      labelName: detectedName || matched?.label || this.quota.models[0].label
+    };
   }
 
   async findNodePath() {
@@ -221,9 +427,11 @@ export default class AntigravityStatus extends View {
       return div();
     }
 
-    const flash = this.quota.models.find((m) => m.label?.includes("Flash (Medium)")) || this.quota.models[0];
-    const { pct, label, getStatusColor } = formatModelQuota(flash);
-    const shortLabel = label.includes("Flash") ? "Flash" : label.split(" ")[0] || "AI";
+    const current = this.getCurrentModel();
+    if (!current || !current.model) return div();
+
+    const { pct, getStatusColor } = formatModelQuota(current.model);
+    const shortLabel = getShortModelLabel(current.labelName);
 
     const borderColor = t.border || (t.dim ? `${t.dim}88` : "#525866");
     const dimColor = t.dim || "#8892b0";
@@ -243,7 +451,12 @@ export default class AntigravityStatus extends View {
           .gap(8)
           .items_center()
           .on_click((_e, cx) => {
-            // Optional click to trigger immediate quota refresh
+            // Cycle through available models if user clicks, and trigger refresh
+            if (this.quota && this.quota.models && this.quota.models.length > 1) {
+              const current = this.getCurrentModel();
+              const currentIndex = current?.model ? this.quota.models.indexOf(current.model) : -1;
+              this.selectedModelIndex = (currentIndex + 1) % this.quota.models.length;
+            }
             this.refresh();
             cx.notify();
           })
@@ -260,6 +473,20 @@ export default class AntigravityStatus extends View {
     const space = spaces().find((s) => s.active);
     const list = agents();
     const needs = list.filter((a) => a.status === "blocked").length;
+
+    // Detect terminal focus changes to track per-terminal active models
+    const f = focused();
+    const currentTerm = f?.terminal;
+    if (currentTerm && currentTerm !== this.lastFocusedTerm) {
+      this.lastFocusedTerm = currentTerm;
+      this.selectedModelIndex = null; // reset manual cycle when switching terminals
+      if (this.isAntigravityActive() && this.cx) {
+        this.cx.spawn(async (cx) => {
+          await this.detectModelForFocused(cx);
+          cx.notify();
+        });
+      }
+    }
 
     const label = (icon, text) =>
       h_flex()
