@@ -8,6 +8,8 @@ It adds a small meter (like `Flash █████ 95%`) to your bottom bar. Whe
 ![Google Antigravity](https://img.shields.io/badge/Google-Antigravity-4285F4)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
+![Preview](preview.png)
+
 ## What it does
 
 - Composes cleanly alongside Herdr's `workspace-status` and other status-bar mods in a `"row"` layout
