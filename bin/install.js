@@ -117,14 +117,16 @@ function install() {
 
     console.log("\n✓ [herdr-antigravity-status] Successfully installed mod to:");
     console.log(`  ${targetDir}\n`);
-    console.log("👉 Add this block to your Herdr layout (e.g. ~/.config/herdr-app/layouts/main-custom.json):");
+    console.log("👉 1. Clone Herdr's default layout (skip if you already have a custom layout):");
+    console.log("   herdr-app do layout.clone '{\"name\":\"main\",\"as\":\"main-custom\"}'\n");
+    console.log("👉 2. In ~/.config/herdr-app/layouts/main-custom.json, update the \"status\" block to:");
     console.log(JSON.stringify({
       id: "status",
       type: "block",
       size: { px: 28 },
       content: { mod: "herdr-antigravity-status" }
     }, null, 2));
-    console.log("\nThen restart Herdr to see live Antigravity quota.\n");
+    console.log("\nSave the file (or restart Herdr) to see live Antigravity quota.\n");
   } catch (err) {
     console.warn(`[herdr-antigravity-status] Note: Could not auto-install to mods directory: ${err.message}`);
     // Always exit 0 during postinstall so npm install does not break

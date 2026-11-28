@@ -186,30 +186,34 @@ export default class AntigravityStatus extends View {
   lastFocusedTerm = null;
   selectedModelIndex = null;
 
+  async refreshAndDetect(cx) {
+    await Promise.all([this.refresh(), this.detectModelForFocused(cx)]);
+    cx.notify();
+  }
+
   init(props, cx) {
     // Trigger initial fetch and active model detection when Antigravity is active
     if (this.isAntigravityActive()) {
-      cx.spawn(async (cx) => {
-        await Promise.all([this.refresh(), this.detectModelForFocused(cx)]);
-        cx.notify();
-      });
+      cx.spawn((cx) => this.refreshAndDetect(cx));
     }
 
     // Periodic quota refresh (every 30 seconds)
     cx.timer.every(30000, (cx) => {
       if (this.isAntigravityActive()) {
-        cx.spawn(async (cx) => {
-          await Promise.all([this.refresh(), this.detectModelForFocused(cx)]);
-          cx.notify();
-        });
+        cx.spawn((cx) => this.refreshAndDetect(cx));
       }
     });
 
     // Fast check (every 2 seconds) to track model switches (/model or window focus)
+    // and fetch initial quota immediately if Antigravity became active after init()
     cx.timer.every(2000, (cx) => {
       if (this.isAntigravityActive()) {
         cx.spawn(async (cx) => {
-          await this.detectModelForFocused(cx);
+          if (!this.quota && !this.fetching) {
+            await this.refreshAndDetect(cx);
+          } else {
+            await this.detectModelForFocused(cx);
+          }
         });
       }
     });

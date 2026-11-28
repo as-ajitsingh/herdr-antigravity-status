@@ -61,7 +61,13 @@ npm install --omit=dev
 
 ## Configuration
 
-Open your Herdr layout config (usually `~/.config/herdr-app/layouts/main-custom.json`). Point the `"status"` block to the mod:
+Herdr's default `main.json` layout is read-only and reset on every start, so create a custom layout by cloning it first (this also switches Herdr to the new layout):
+
+```bash
+herdr-app do layout.clone '{"name":"main","as":"main-custom"}'
+```
+
+Open `~/.config/herdr-app/layouts/main-custom.json`, find the `"status"` block at the bottom, and replace `"workspace-status"` with `"herdr-antigravity-status"`:
 
 ```json
 {
@@ -78,7 +84,7 @@ Open your Herdr layout config (usually `~/.config/herdr-app/layouts/main-custom.
 
 If you installed through npm or git, both `"herdr-antigravity-status"` and `"antigravity-status"` work.
 
-Save the file and restart Herdr. Launch Antigravity in any terminal pane, and the quota meter appears on the status bar.
+Save the file (Herdr reloads layouts automatically, or restart Herdr). Launch Antigravity in any terminal pane, and the quota meter appears on the status bar.
 
 ## License
 

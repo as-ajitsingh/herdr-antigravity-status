@@ -1,6 +1,6 @@
 {
   "name": "herdr-antigravity-status",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Herdr bottom status panel with real-time Antigravity AI quota and usage progress pill",
   "main": "main.js",
   "bin": {
