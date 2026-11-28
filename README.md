@@ -1,46 +1,55 @@
 # herdr-antigravity-status
 
-A native [Herdr](https://herdr.app) mod that displays live **Google Antigravity** AI model quota and usage percentage directly in Herdr's bottom status panel.
+A Herdr status bar widget that shows your Google Antigravity quota in real time.
+
+It adds a small meter (like `Flash █████ 95%`) to your bottom bar. When you switch away from an Antigravity session, the widget hides itself so it stays out of the way during regular terminal work.
 
 ![Herdr Mod](https://img.shields.io/badge/Herdr-Mod-6366f1)
 ![Google Antigravity](https://img.shields.io/badge/Google-Antigravity-4285F4)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
----
+## What it does
 
-## Features
+- Shows your active model name, a five-segment bar, and percentage left
+- Color shifts as quota drops: green above 40%, yellow between 15% and 40%, red below 15%
+- Polls every 30 seconds while an Antigravity session runs
+- Click the pill whenever you want an instant refresh
+- Stays hidden when the active terminal pane runs standard shell tools instead of `antigravity` or `agy`
 
-- **⚡ Real-time Quota Progress Pill**: Displays an icon, model name, 5-segment meter, and remaining percentage (e.g. `Flash █████ 95%`) on the bottom status bar right beside the command palette trigger.
-- **🎨 Smart Color Cues**:
-  - **Green / Accent**: Healthy (>40% remaining)
-  - **Amber / Yellow**: Moderate (15%–40% remaining)
-  - **Red**: Critical (<15% remaining)
-- **↻ On-Demand & Periodic Refresh**: Automatically checks quota every 30 seconds when an Antigravity session is active, or click the pill anytime to trigger an immediate refresh.
-- **👁️ Context-Aware Auto-Hide**: Automatically displays only when Antigravity (`antigravity` or `agy`) is active in the focused Herdr terminal, remaining cleanly hidden during regular shell work.
-- **Zero-Config**: Uses `antigravity-usage` to read existing session credentials without extra configuration.
+No extra API keys or tokens to manage. It pulls your session straight from `antigravity-usage`.
 
----
-
-## Prerequisites
+## Requirements
 
 - [Herdr](https://herdr.app)
-- Node.js (v18+) available in your `$PATH`
-- Active Google Antigravity session (via Google Cloud Code, VS Code Antigravity extension, or `npx antigravity-usage login`)
-
----
+- Node.js 18 or newer
+- An active Antigravity session (via Google Cloud Code, the VS Code extension, or `npx antigravity-usage login`)
 
 ## Installation
 
-### Option 1: Install via npm
+### Automatic (Recommended)
 
-In your Herdr mods directory (`~/.config/herdr-app/mods`):
+Run from any terminal:
+
+```bash
+npx herdr-antigravity-status
+```
+
+Or install via npm:
+
+```bash
+npm install -g herdr-antigravity-status
+```
+
+The installer detects your Herdr installation, places the mod in `~/.config/herdr-app/mods/antigravity-status`, and configures dependencies automatically.
+
+### From Herdr Mods Directory
 
 ```bash
 cd ~/.config/herdr-app/mods
 npm install herdr-antigravity-status
 ```
 
-### Option 2: Clone from Git
+### From git
 
 ```bash
 git clone https://github.com/as-ajitsingh/herdr-antigravity-status.git ~/.config/herdr-app/mods/antigravity-status
@@ -48,11 +57,9 @@ cd ~/.config/herdr-app/mods/antigravity-status
 npm install --production
 ```
 
----
-
 ## Configuration
 
-In your Herdr layout configuration (e.g. `~/.config/herdr-app/layouts/main-custom.json`), set the `"status"` block content to use the mod:
+Open your Herdr layout config (usually `~/.config/herdr-app/layouts/main-custom.json`). Point the `"status"` block to the mod:
 
 ```json
 {
@@ -67,9 +74,9 @@ In your Herdr layout configuration (e.g. `~/.config/herdr-app/layouts/main-custo
 }
 ```
 
-> **Note:** If installed via npm, both `"mod": "herdr-antigravity-status"` and `"mod": "antigravity-status"` are supported.
+If you installed through npm, both `"antigravity-status"` and `"herdr-antigravity-status"` work.
 
----
+Save the file and restart Herdr. Launch Antigravity in any terminal pane, and the quota meter appears on the status bar.
 
 ## License
 

@@ -3,6 +3,12 @@
   "version": "1.0.1",
   "description": "Herdr bottom status panel with real-time Antigravity AI quota and usage progress pill",
   "main": "main.js",
+  "bin": {
+    "herdr-antigravity-status": "bin/install.js"
+  },
+  "scripts": {
+    "postinstall": "node bin/install.js"
+  },
   "license": "MIT",
   "author": "Ajit Singh",
   "repository": {
@@ -28,7 +34,8 @@
     "main.js",
     "mod.json",
     "antigravity.svg",
-    "README.md"
+    "README.md",
+    "bin"
   ],
   "dependencies": {
     "antigravity-usage": "^0.2.9"

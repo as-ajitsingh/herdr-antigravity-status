@@ -143,6 +143,18 @@ export default class AntigravityStatus extends View {
       }
     }
 
+    const fallbackPaths = [
+      `${base}/mods/node_modules/herdr-antigravity-status/node_modules/antigravity-usage/dist/index.js`,
+      `${base}/mods/node_modules/antigravity-usage/dist/index.js`,
+    ];
+    for (const p of fallbackPaths) {
+      const test = await exec("test", ["-f", p]).catch(() => null);
+      if (test && test.code === 0) {
+        this.cachedScriptPath = p;
+        return p;
+      }
+    }
+
     // Fallback default
     this.cachedScriptPath = `${base}/mods/${this.modDirName}/node_modules/antigravity-usage/dist/index.js`;
     return this.cachedScriptPath;
