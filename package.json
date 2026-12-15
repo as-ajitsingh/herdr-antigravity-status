@@ -1,8 +1,8 @@
 {
   "name": "herdr-antigravity-status",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Herdr bottom status panel with real-time Antigravity AI quota and usage progress pill",
-  "main": "main.js",
+  "main": "mods/herdr-antigravity-status/main.js",
   "bin": {
     "herdr-antigravity-status": "bin/install.js"
   },
@@ -31,9 +31,7 @@
     "node": ">=18"
   },
   "files": [
-    "main.js",
-    "mod.json",
-    "antigravity.svg",
+    "mods/herdr-antigravity-status",
     "README.md",
     "RECIPE.md",
     "preview.png",

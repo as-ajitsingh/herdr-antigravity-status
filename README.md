@@ -56,10 +56,12 @@ npm install herdr-antigravity-status
 ### From git
 
 ```bash
-git clone https://github.com/as-ajitsingh/herdr-antigravity-status.git ~/.config/herdr-app/mods/herdr-antigravity-status
-cd ~/.config/herdr-app/mods/herdr-antigravity-status
+git clone https://github.com/as-ajitsingh/herdr-antigravity-status.git
+cd herdr-antigravity-status
 npm install --omit=dev
 ```
+
+Running `npm install --omit=dev` runs the installer and places the mod in `~/.config/herdr-app/mods/herdr-antigravity-status`.
 
 ## Configuration
 

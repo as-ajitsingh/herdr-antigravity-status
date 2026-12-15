@@ -81,8 +81,18 @@ function install() {
     fs.mkdirSync(targetDir, { recursive: true });
 
     // Copy essential mod files
-    const filesToCopy = ["main.js", "mod.json", "antigravity.svg", "package.json", "README.md", "LICENSE"];
-    for (const file of filesToCopy) {
+    const modSrcDir = path.join(pkgRoot, "mods", "herdr-antigravity-status");
+    const modFiles = ["main.js", "mod.json", "antigravity.svg"];
+    for (const file of modFiles) {
+      const src = path.join(modSrcDir, file);
+      const dest = path.join(targetDir, file);
+      if (fs.existsSync(src)) {
+        fs.copyFileSync(src, dest);
+      }
+    }
+
+    const rootFiles = ["package.json", "README.md", "LICENSE"];
+    for (const file of rootFiles) {
       const src = path.join(pkgRoot, file);
       const dest = path.join(targetDir, file);
       if (fs.existsSync(src)) {
