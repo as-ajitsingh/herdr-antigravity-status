@@ -31,6 +31,14 @@ function tokenizeModelName(name) {
 }
 
 /**
+ * Check whether a model quota object carries a numeric remainingPercentage.
+ * @param {object} m
+ */
+function hasNumericQuota(m) {
+  return Boolean(m && typeof m.remainingPercentage === "number" && Number.isFinite(m.remainingPercentage));
+}
+
+/**
  * Resolve status color from quota percentage and theme.
  * @param {number} pct
  * @param {object} t
@@ -43,15 +51,115 @@ function getStatusColor(pct, t) {
 
 /**
  * Format model quota information into a presentation-friendly representation.
+ * Returns pct: null when quota data is unavailable (not exhausted and no numeric fraction).
  * @param {object} m - Raw model quota item
  */
 function formatModelQuota(m) {
-  const pct = Math.max(0, Math.min(100, Math.round((m.remainingPercentage ?? 0) * 100)));
   const label = m.label
     ?.replace(/^Gemini(\s+[\d.]+)?\s+/i, "")
     ?.replace(/\s*\(Thinking\)$/i, "") || m.modelId || "AI";
 
+  if (!hasNumericQuota(m) && !m?.isExhausted) {
+    return { pct: null, label };
+  }
+
+  const raw = hasNumericQuota(m) ? m.remainingPercentage : 0;
+  const pct = Math.max(0, Math.min(100, Math.round(raw * 100)));
+
   return { pct, label };
+}
+
+/**
+ * Parse `agy usage --json` output into the normalized quota snapshot format.
+ * Uses the tightest bucket (e.g. min of 5-hour and weekly remaining_fraction) per group.
+ * @param {object} data
+ */
+function parseAgyUsage(data) {
+  if (!data || (data.status && data.status !== "SUCCESS")) {
+    return null;
+  }
+
+  const groups = data.command?.data?.groups;
+  if (!Array.isArray(groups) || groups.length === 0) {
+    return null;
+  }
+
+  const models = [];
+  for (const group of groups) {
+    const buckets = Array.isArray(group?.buckets) ? group.buckets : [];
+    const fractions = buckets
+      .map((b) => b?.remaining_fraction)
+      .filter((f) => typeof f === "number" && Number.isFinite(f));
+
+    if (fractions.length === 0) continue;
+
+    const remainingPercentage = Math.min(...fractions);
+    const isExhausted = remainingPercentage <= 0;
+
+    const desc = typeof group.description === "string" ? group.description : "";
+    const colonIdx = desc.indexOf(":");
+    const listedNames = colonIdx !== -1
+      ? desc
+          .slice(colonIdx + 1)
+          .split(",")
+          .map((s) => s.replace(/\.+$/, "").trim())
+          .filter(Boolean)
+      : [];
+
+    const names = listedNames.length > 0 ? listedNames : (group.name ? [group.name] : []);
+    for (const label of names) {
+      models.push({
+        label,
+        modelId: label.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+        remainingPercentage,
+        isExhausted,
+        groupName: group.name,
+      });
+    }
+  }
+
+  if (models.length === 0) {
+    return null;
+  }
+
+  return {
+    timestamp: new Date().toISOString(),
+    method: "agy",
+    models,
+  };
+}
+
+/**
+ * Merge quota snapshots, prioritizing models with live numeric/exhausted quota.
+ * @param {object|null} primary
+ * @param {object|null} secondary
+ */
+function mergeQuotaSnapshots(primary, secondary) {
+  const pModels = Array.isArray(primary?.models) ? primary.models : [];
+  const sModels = Array.isArray(secondary?.models) ? secondary.models : [];
+
+  const usablePrimary = pModels.filter((m) => hasNumericQuota(m) || m?.isExhausted);
+  const usableSecondary = sModels.filter((m) => hasNumericQuota(m) || m?.isExhausted);
+
+  if (usablePrimary.length > 0 || usableSecondary.length > 0) {
+    const merged = [...usablePrimary];
+    const seen = new Set(
+      merged.map((m) => `${(m.label || "").toLowerCase()}::${(m.modelId || "").toLowerCase()}`)
+    );
+    for (const m of usableSecondary) {
+      const key = `${(m.label || "").toLowerCase()}::${(m.modelId || "").toLowerCase()}`;
+      if (!seen.has(key)) {
+        merged.push(m);
+        seen.add(key);
+      }
+    }
+    return {
+      ...(primary || secondary),
+      models: merged,
+    };
+  }
+
+  return primary || secondary || null;
 }
 
 /**
@@ -117,14 +225,17 @@ function extractModelFromScreen(text) {
  */
 function findMatchingModel(extracted, models) {
   if (!models || models.length === 0) return null;
+  const usable = models.filter((m) => hasNumericQuota(m) || m?.isExhausted);
+  const pool = usable.length > 0 ? usable : models;
+
   if (!extracted) {
-    const flash = models.find((m) => (m.label || "").includes("Flash (Medium)"));
-    return flash || models[0];
+    const flash = pool.find((m) => (m.label || "").includes("Flash (Medium)"));
+    return flash || pool[0];
   }
   const norm = extracted.toLowerCase().trim();
 
   // 1. Exact match on label or modelId
-  let found = models.find((m) => m.label?.toLowerCase() === norm || m.modelId?.toLowerCase() === norm);
+  let found = pool.find((m) => m.label?.toLowerCase() === norm || m.modelId?.toLowerCase() === norm);
   if (found) return found;
 
   // 2. Token-overlap scoring (handles version/order differences for any new model)
@@ -132,7 +243,7 @@ function findMatchingModel(extracted, models) {
   if (extractedTokens.size > 0) {
     let bestModel = null;
     let bestScore = 0;
-    for (const m of models) {
+    for (const m of pool) {
       const candidateTokens = new Set([
         ...tokenizeModelName(m.label || ""),
         ...tokenizeModelName(m.modelId || ""),
@@ -150,7 +261,7 @@ function findMatchingModel(extracted, models) {
   }
 
   // 3. Substring match
-  found = models.find((m) => {
+  found = pool.find((m) => {
     const lowerLabel = m.label?.toLowerCase();
     const lowerId = m.modelId?.toLowerCase();
     return Boolean(
@@ -162,9 +273,9 @@ function findMatchingModel(extracted, models) {
 
   // 4. Gemini-tier pool fallback for codenames (e.g. Hydrogen) or generic Gemini references
   const findGeminiPool = () =>
-    models.find((m) => (m.label || "").includes("Flash (Medium)")) ||
-    models.find((m) => (m.label || "").toLowerCase().includes("flash")) ||
-    models[0];
+    pool.find((m) => (m.label || "").includes("Flash (Medium)")) ||
+    pool.find((m) => (m.label || "").toLowerCase().includes("flash")) ||
+    pool[0];
 
   if (GEMINI_POOL_ALIASES.some((alias) => norm.includes(alias))) {
     const gemini = findGeminiPool();
@@ -177,9 +288,11 @@ function findMatchingModel(extracted, models) {
 export default class AntigravityStatus extends View {
   quota = null;
   fetching = false;
+  cachedAgyBin = null;
   cachedNodeBin = null;
   cachedScriptPath = null;
   modDirName = "herdr-antigravity-status";
+  lastRefreshAttemptAt = 0;
 
   detectedModels = new Map();
   detectingModel = false;
@@ -208,7 +321,8 @@ export default class AntigravityStatus extends View {
     cx.timer.every(2000, (cx) => {
       if (this.isAntigravityActive()) {
         cx.spawn(async (cx) => {
-          if (!this.quota && !this.fetching) {
+          const retryCooldownElapsed = Date.now() - this.lastRefreshAttemptAt >= 10000;
+          if (!this.quota && !this.fetching && retryCooldownElapsed) {
             await this.refreshAndDetect(cx);
           } else {
             await this.detectModelForFocused(cx);
@@ -355,35 +469,34 @@ export default class AntigravityStatus extends View {
     };
   }
 
-  async findNodePath() {
-    if (this.cachedNodeBin) return this.cachedNodeBin;
-
-    // Check if 'node' is available directly in the user's environment PATH
-    const whichRes = await exec("which", ["node"]).catch(() => null);
+  async findExecutable(name, candidates) {
+    const whichRes = await exec("which", [name]).catch(() => null);
     if (whichRes && whichRes.code === 0 && whichRes.stdout?.trim()) {
-      this.cachedNodeBin = whichRes.stdout.trim().split("\n")[0];
-      return this.cachedNodeBin;
+      return whichRes.stdout.trim().split("\n")[0];
     }
 
-    // Platform-standard candidate paths
-    const userHome = home();
-    const candidates = [
-      `${userHome}/.nvm/current/bin/node`,
-      "/opt/homebrew/bin/node",
-      "/usr/local/bin/node",
-      "/usr/bin/node",
-      "/bin/node",
-    ];
-
     for (const bin of candidates) {
-      const res = await exec(bin, ["-v"]).catch(() => null);
+      const res = await exec("test", ["-x", bin]).catch(() => null);
       if (res && res.code === 0) {
-        this.cachedNodeBin = bin;
         return bin;
       }
     }
 
     return null;
+  }
+
+  async findNodePath() {
+    if (this.cachedNodeBin) return this.cachedNodeBin;
+
+    const userHome = home();
+    this.cachedNodeBin = await this.findExecutable("node", [
+      `${userHome}/.nvm/current/bin/node`,
+      "/opt/homebrew/bin/node",
+      "/usr/local/bin/node",
+      "/usr/bin/node",
+      "/bin/node",
+    ]);
+    return this.cachedNodeBin;
   }
 
   async findScriptPath() {
@@ -420,25 +533,70 @@ export default class AntigravityStatus extends View {
     return null;
   }
 
+  async findAgyPath() {
+    if (this.cachedAgyBin) return this.cachedAgyBin;
+
+    const userHome = home();
+    this.cachedAgyBin = await this.findExecutable("agy", [
+      `${userHome}/.gemini/bin/agy`,
+      "/opt/homebrew/bin/agy",
+      "/usr/local/bin/agy",
+      `${userHome}/.local/bin/agy`,
+      "/usr/bin/agy",
+    ]);
+    return this.cachedAgyBin;
+  }
+
+  async fetchAgyQuota() {
+    const agyBin = await this.findAgyPath();
+    if (!agyBin) return null;
+
+    const res = await exec(agyBin, ["usage", "--json"], { timeout: 15000 }).catch(() => null);
+    if (!res || res.code !== 0 || !res.stdout) return null;
+
+    const data = JSON.parse(res.stdout);
+    return parseAgyUsage(data);
+  }
+
+  async fetchAntigravityUsageQuota() {
+    const nodeBin = await this.findNodePath();
+    const scriptPath = await this.findScriptPath();
+    if (!nodeBin || !scriptPath) {
+      return null;
+    }
+
+    const res = await exec(nodeBin, [scriptPath, "--json"], { timeout: 8000 }).catch(() => null);
+    if (!res || res.code !== 0 || !res.stdout) return null;
+
+    const data = JSON.parse(res.stdout);
+    return data && Array.isArray(data.models) ? data : null;
+  }
+
   async refresh() {
     if (this.fetching) return;
     if (!this.isAntigravityActive()) return;
     this.fetching = true;
+    this.lastRefreshAttemptAt = Date.now();
 
     try {
-      const nodeBin = await this.findNodePath();
-      const scriptPath = await this.findScriptPath();
-      if (!nodeBin || !scriptPath) {
-        return;
-      }
+      const [agyQuota, localQuota] = await Promise.all([
+        this.fetchAgyQuota().catch((e) => {
+          if (typeof console !== "undefined" && console.warn) {
+            console.warn("[herdr-antigravity-status] Error fetching agy usage:", e);
+          }
+          return null;
+        }),
+        this.fetchAntigravityUsageQuota().catch((e) => {
+          if (typeof console !== "undefined" && console.warn) {
+            console.warn("[herdr-antigravity-status] Error fetching antigravity-usage:", e);
+          }
+          return null;
+        }),
+      ]);
 
-      const res = await exec(nodeBin, [scriptPath, "--json"], { timeout: 8000 }).catch(() => null);
-
-      if (res && res.code === 0 && res.stdout) {
-        const data = JSON.parse(res.stdout);
-        if (data && data.models) {
-          this.quota = data;
-        }
+      const merged = mergeQuotaSnapshots(agyQuota, localQuota);
+      if (merged && Array.isArray(merged.models) && merged.models.length > 0) {
+        this.quota = merged;
       }
     } catch (e) {
       if (typeof console !== "undefined" && console.warn) {
@@ -476,7 +634,8 @@ export default class AntigravityStatus extends View {
     const borderColor = t.border || (t.dim ? `${t.dim}88` : "#525866");
     const dimColor = t.dim || "#8892b0";
     const sep = () => div().w(1).h(12).bg(borderColor);
-    const pctColor = getStatusColor(pct, t);
+    const pctColor = pct === null ? dimColor : getStatusColor(pct, t);
+    const pctText = pct === null ? "N/A" : `${pct}%`;
 
     const iconPath = `mods/${this.modDirName}/antigravity.svg`;
 
@@ -497,8 +656,8 @@ export default class AntigravityStatus extends View {
           })
           .child(svg(iconPath).size(13))
           .child(div().text_color(dimColor).child(shortLabel))
-          .child(this.renderAsciiBar(pct, 5, t))
-          .child(div().text_color(pctColor).font_semibold().child(`${pct}%`))
+          .child(this.renderAsciiBar(pct ?? 0, 5, t))
+          .child(div().text_color(pctColor).font_semibold().child(pctText))
       );
   }
 
