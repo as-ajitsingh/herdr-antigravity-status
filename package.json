@@ -31,7 +31,9 @@
     "node": ">=18"
   },
   "files": [
-    "mods/herdr-antigravity-status",
+    "mods/herdr-antigravity-status/main.js",
+    "mods/herdr-antigravity-status/mod.json",
+    "mods/herdr-antigravity-status/antigravity.svg",
     "README.md",
     "RECIPE.md",
     "preview.png",
